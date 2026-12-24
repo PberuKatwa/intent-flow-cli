@@ -1,43 +1,19 @@
 import natural from "natural";
 import { BestIntent, IntentDefinition } from "../../types/intent.types";
-import GeminiChatService from "../gemini.service";
-import { buildIntentPrompt } from "../../utils/build.prompt";
-import { addOrganisationToken } from "../../utils/json.utils";
 const stemmer = natural.PorterStemmer.stem;
-
-import nlp from "compromise";
 
 export class IntentDetectorService {
 
   private readonly SCORES = {
     EXACT_PHRASE: 10,
-    MIN_THRESHOLD: 4,
+    MIN_THRESHOLD: 5,
     PARTIAL_PHRASE_MULTIPLIER: 0.5,
   };
 
   constructor(
     private readonly intents: Array<IntentDefinition>,
-    private readonly stopWords: Set<string>,
-    private readonly geminiService:GeminiChatService
+    private readonly stopWords: Set<string>
   ) { }
-
-  public async getFinalIntent(userMessage:string):Promise<BestIntent> {
-    try {
-
-      let intent:BestIntent = this.processIntent(userMessage);
-
-      if (intent.name === "UNKNOWN") {
-        const prompt = buildIntentPrompt(userMessage)
-        intent = await this.geminiService.getLlmIntent(prompt);
-
-        addOrganisationToken(intent.id, intent.userMessage);
-      };
-
-      return intent;
-    } catch (error) {
-      throw error;
-    }
-  }
 
   private scoreTokensInverted(
     usedTokenIndices: Set<number>,
@@ -196,8 +172,6 @@ export class IntentDetectorService {
 
 
       if (score > bestIntent.score) {
-        console.log(`NEW LEADER: ${intent.name}`, bestIntent);
-
         bestIntent = {
           id: intent.id,
           name: intent.name,

@@ -14,7 +14,7 @@ export function loadIntentsFromFile(filePath:string):IntentDefinition[]{
     if( !fs.statSync(filePath).isFile() ) throw new Error(`File path exists but no file was found`)
 
     const rawJson = fs.readFileSync( filePath, "utf-8" )
-    const json = JSON.parse(rawJson)
+    const json: unknown = JSON.parse(rawJson)
 
     const parsed = IntentFileSchema.parse(json)
     logger.info(`Successfully parsed file`)
