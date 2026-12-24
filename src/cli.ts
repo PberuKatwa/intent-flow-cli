@@ -10,19 +10,18 @@ function startCli():void{
     const __filename = fileURLToPath(import.meta.url);
     const __dirname = dirname(__filename);
     const defaultPath = path.join(__dirname,"files","intent.json")
-    const cliName:string = `INTENT FLOW CLI`;
-    const promptMessage:string = `\nEnter your message`;
+    const cliName:string = `Intent Flow`;
 
     const intent = loadIntentsFromFile(defaultPath);
-    const client = new CliClient(promptMessage, cliName, intent);
+    const client = new CliClient(cliName, intent);
 
     return client.start()
 
-  }catch(error:any){
+  }catch(error:unknown){
 
     logger.error(`Error in starting cli`,{
-      errorMessage:error.message,
-      errorStack:error.stack
+      errorMessage:error instanceof Error ? error.message : String(error),
+      errorStack:error instanceof Error ? error.stack : undefined
     })
   }
 }

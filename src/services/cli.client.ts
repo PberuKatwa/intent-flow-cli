@@ -1,130 +1,110 @@
 import * as readline from 'readline';
-import chalk from "chalk";
 import { ReadOnlyIntentDefinition } from "../types/intent.types.js"
 import { IntentDetectorService } from './intent/intent.matcher.js';
-import GeminiChatService from './gemini.service.js';
+import {
+  COMMANDS,
+  PROMPT,
+  renderError,
+  renderGoodbye,
+  renderHeader,
+  renderHelp,
+  renderIntents,
+  renderJson,
+  renderNotice,
+  renderResult
+} from '../utils/ui.js';
 
 const STOP_WORDS = new Set([
   'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been',
   'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would',
   'could', 'should', 'may', 'might', 'can', 'i', 'you', 'it','for',
-  'my'
+  'my','order'
 ]);
-
-const geminiKey = process.env.GEMINI_TOKEN ? process.env.GEMINI_TOKEN : "";
-const geminiService = new GeminiChatService(geminiKey)
-
 
 class CLiClient {
     private readonly rl: readline.Interface;
     private readonly cliName: string;
     private readonly intents: ReadOnlyIntentDefinition[];
+    private readonly intentDetector: IntentDetectorService;
+    private showJson = false;
 
-    constructor(promptMessage: string, cliName: string, intents: ReadOnlyIntentDefinition[]) {
+    constructor(cliName: string, intents: ReadOnlyIntentDefinition[]) {
 
       this.rl = readline.createInterface({
         input: process.stdin,
         output: process.stdout,
-        prompt: chalk.cyan.bold(`${promptMessage} ❯ `)
+        prompt: PROMPT,
+        completer: (line: string) => [
+          line.startsWith("/") ? Object.keys(COMMANDS).filter(command => command.startsWith(line)) : [],
+          line
+        ]
       });
 
       this.cliName = cliName;
       this.intents = intents;
+      this.intentDetector = new IntentDetectorService(intents, STOP_WORDS);
 
       this.registerListeners();
-    }
-
-    private close(): void {
-      console.log(chalk.yellow('\n╭─────────────────────────────────────╮'));
-      console.log(chalk.yellow('│ ') + chalk.white('Shutting down gracefully... 👋     ') + chalk.yellow('│'));
-      console.log(chalk.yellow('╰─────────────────────────────────────╯'));
-      console.log(chalk.dim(`  Thanks for using ${chalk.cyan.bold(this.cliName)}!\n`));
-
-      this.rl.close();
-      process.exit(0);
     }
 
     private registerListeners(): void {
 
       this.rl.on("line", (input: string) => {
-        const trimmed = input.trim();
-
-        if (trimmed === "exit") return this.close();
-
-        this.handleInput(trimmed);
+        this.handleLine(input.trim());
         this.rl.prompt();
       });
 
       this.rl.on("SIGINT", () => this.close());
+      this.rl.on("close", () => this.close());
+    }
+
+    private close(): void {
+      console.log(renderGoodbye());
+      process.exit(0);
+    }
+
+    private handleLine(input: string): void {
+      if (!input) return;
+      if (input === "exit") return this.close();
+      if (input.startsWith("/")) return this.handleCommand(input.toLowerCase());
+
+      this.classify(input);
+    }
+
+    private handleCommand(command: string): void {
+      switch (command) {
+        case "/exit":
+          return this.close();
+        case "/help":
+          return console.log(renderHelp());
+        case "/intents":
+          return console.log(renderIntents(this.intents));
+        case "/clear":
+          return this.displayWelcome();
+        case "/json":
+          this.showJson = !this.showJson;
+          return console.log(renderNotice(`JSON output ${this.showJson ? "on" : "off"}`));
+        default:
+          return console.log(renderError(`Unknown command ${command}. Type /help to see them all.`));
+      }
+    }
+
+    private classify(message: string): void {
+      const start = performance.now();
+      const result = this.intentDetector.processIntent(message);
+      const elapsedMs = performance.now() - start;
+
+      console.log(this.showJson ? renderJson(result) : renderResult(result, elapsedMs));
     }
 
     private displayWelcome(): void {
-
-        console.clear();
-
-        console.log(chalk.magenta.bold('\n╔═══════════════════════════════════════════════╗'));
-        console.log(chalk.magenta.bold('║') + chalk.cyan.bold('                                               ') + chalk.magenta.bold('║'));
-        console.log(
-            chalk.magenta.bold('║') +
-            chalk.cyan.bold('     🚀  ') +
-            chalk.white.bold(this.cliName.padEnd(32)) +
-            chalk.cyan.bold('  🚀     ') +
-            chalk.magenta.bold('║')
-        );
-        console.log(chalk.magenta.bold('║') + chalk.dim('   Pattern-based NLP Intent Classifier        ') + chalk.magenta.bold('║'));
-        console.log(chalk.magenta.bold('║') + chalk.cyan.bold('                                               ') + chalk.magenta.bold('║'));
-        console.log(chalk.magenta.bold('╚═══════════════════════════════════════════════╝\n'));
-
-        console.log(chalk.yellow.bold('  ⚡ Available Intents') + chalk.dim(` (${this.intents.length} loaded)\n`));
-        console.log(chalk.dim('  ┌────────────────────────────────────────────┐'));
-
-        this.intents.forEach((intent, index) => {
-            const num = chalk.yellow(`${index + 1}.`.padStart(4));
-
-            console.log(
-                chalk.dim('  │ ') +
-                num + ' ' +
-                chalk.cyan.bold(intent.name.padEnd(25)) +  // ✅ FIXED
-                chalk.gray('→ ') +
-                chalk.white(intent.description)            // ✅ BETTER FIELD
-            );
-        });
-
-        console.log(chalk.dim('  └────────────────────────────────────────────┘\n'));
-        console.log(chalk.dim('  💡 Type ') + chalk.cyan.bold('exit') + chalk.dim(' or press Ctrl+C to quit\n'));
-        console.log(chalk.gray('─'.repeat(50)) + '\n');
-
-        this.rl.prompt();
-    }
-
-    private async handleInput(text: string): Promise<void> {
-
-      if (!text) return;
-
-      const intentDetector = new IntentDetectorService(this.intents, STOP_WORDS, geminiService);
-
-      const result = await intentDetector.getFinalIntent(text);
-
-      console.log(chalk.green('\n  ╭───────────────────────────────────────────────╮'));
-      console.log(chalk.green('  │ ') + chalk.bold('🎯 Intent Detection Result') + '                   ' + chalk.green('│'));
-      console.log(chalk.green('  ╰───────────────────────────────────────────────╯\n'));
-
-      console.log(chalk.dim(`    Intent: ${chalk.cyan.bold(result.name)} (${result.id})`));
-      console.log(chalk.dim(`    Score:  ${chalk.yellow(result.score.toString())}\n`));
-
-      console.log(chalk.dim('    Full Response:'));
-      console.log(chalk.dim('    ┌──────────────────────────────────────────'));
-
-      const jsonStr = JSON.stringify(result, null, 2);
-      jsonStr.split('\n').forEach(line => {
-          console.log(chalk.dim('    │ ') + chalk.cyan(line));
-      });
-
-      console.log(chalk.dim('    └──────────────────────────────────────────\n'));
+      console.clear();
+      console.log(renderHeader(this.cliName, this.intents.length));
     }
 
     public start(): void {
       this.displayWelcome();
+      this.rl.prompt();
     }
 }
 
